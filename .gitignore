@@ -1,0 +1,33 @@
+# Build outputs
+build/
+dist/
+dist_test/
+outputs/
+*.ipa
+*.apk
+*.zip
+
+# .NET / Windows
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+*.iml
+
+# iOS / Xcode
+ios/DerivedData/
+ios/build/
+*.xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# OS
+.DS_Store
+Thumbs.db

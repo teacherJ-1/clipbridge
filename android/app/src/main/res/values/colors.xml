@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cb_bg">#FAF6EE</color>
+    <color name="cb_card">#FFFDF8</color>
+    <color name="cb_border">#24292F</color>
+    <color name="cb_text">#24292F</color>
+    <color name="cb_muted">#5F6B7A</color>
+    <color name="cb_orange">#E66424</color>
+    <color name="cb_blue">#3B82F6</color>
+    <color name="cb_teal">#0F766E</color>
+    <color name="cb_green">#10B981</color>
+    <color name="cb_amber">#B45309</color>
+    <color name="cb_red">#DC2626</color>
+</resources>

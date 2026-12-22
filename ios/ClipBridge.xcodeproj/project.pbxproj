@@ -1,0 +1,225 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* ClipBridgeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* ClipBridgeApp.swift */; };
+		A10000000000000000000002 /* ClipBridgeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* ClipBridgeViewModel.swift */; };
+		A10000000000000000000003 /* ClipBridgeCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* ClipBridgeCrypto.swift */; };
+		A10000000000000000000004 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* KeychainStore.swift */; };
+		A10000000000000000000005 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* QRScannerView.swift */; };
+		A10000000000000000000009 /* AppStrings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001B /* AppStrings.swift */; };
+		A10000000000000000000008 /* BluetoothDelegates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001A /* BluetoothDelegates.swift */; };
+		A10000000000000000000007 /* ChunkCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000019 /* ChunkCodec.swift */; };
+		A10000000000000000000006 /* ClientSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018 /* ClientSession.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A10000000000000000000011 /* ClipBridgeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipBridgeApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000012 /* ClipBridgeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipBridgeViewModel.swift; sourceTree = "<group>"; };
+		A10000000000000000000013 /* ClipBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClipBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000014 /* ClipBridgeCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipBridgeCrypto.swift; sourceTree = "<group>"; };
+		A10000000000000000000015 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000016 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
+		A1000000000000000000001B /* AppStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStrings.swift; sourceTree = "<group>"; };
+		A1000000000000000000001A /* BluetoothDelegates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothDelegates.swift; sourceTree = "<group>"; };
+		A10000000000000000000019 /* ChunkCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChunkCodec.swift; sourceTree = "<group>"; };
+		A10000000000000000000018 /* ClientSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientSession.swift; sourceTree = "<group>"; };
+		A10000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A10000000000000000000021 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000031 = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000032 /* ClipBridge */,
+				A10000000000000000000033 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000032 /* ClipBridge */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000011 /* ClipBridgeApp.swift */,
+				A10000000000000000000012 /* ClipBridgeViewModel.swift */,
+				A10000000000000000000014 /* ClipBridgeCrypto.swift */,
+				A10000000000000000000015 /* KeychainStore.swift */,
+				A10000000000000000000016 /* QRScannerView.swift */,
+				A1000000000000000000001A /* BluetoothDelegates.swift */,
+				A1000000000000000000001B /* AppStrings.swift */,
+				A10000000000000000000019 /* ChunkCodec.swift */,
+				A10000000000000000000018 /* ClientSession.swift */,
+				A10000000000000000000017 /* Info.plist */,
+			);
+			path = ClipBridge;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000033 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000013 /* ClipBridge.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000000000000000000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* ClipBridgeApp.swift in Sources */,
+				A10000000000000000000002 /* ClipBridgeViewModel.swift in Sources */,
+				A10000000000000000000003 /* ClipBridgeCrypto.swift in Sources */,
+				A10000000000000000000004 /* KeychainStore.swift in Sources */,
+				A10000000000000000000005 /* QRScannerView.swift in Sources */,
+				A10000000000000000000008 /* BluetoothDelegates.swift in Sources */,
+				A10000000000000000000009 /* AppStrings.swift in Sources */,
+				A10000000000000000000007 /* ChunkCodec.swift in Sources */,
+				A10000000000000000000006 /* ClientSession.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000051 /* ClipBridge */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000071 /* Build configuration list for PBXNativeTarget "ClipBridge" */;
+			buildPhases = (
+				A10000000000000000000041 /* Sources */,
+				A10000000000000000000021 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ClipBridge;
+			productName = ClipBridge;
+			productReference = A10000000000000000000013 /* ClipBridge.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000000000000000000061 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A10000000000000000000051 = {
+						CreatedOnToolsVersion = 16.0;
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = A10000000000000000000072 /* Build configuration list for PBXProject "ClipBridge" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A10000000000000000000031;
+			productRefGroup = A10000000000000000000033 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000000000000000000051 /* ClipBridge */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000081 /* Debug project */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		A10000000000000000000082 /* Release project */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		A10000000000000000000083 /* Debug target */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ClipBridge/Info.plist;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "ClipBridge uses Bluetooth to send encrypted clipboard text offline to your paired Windows PC.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "ClipBridge uses the camera to scan the offline pairing QR code displayed on Windows.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.clipbridge.ios;
+				PRODUCT_NAME = ClipBridge;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000084 /* Release target */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ClipBridge/Info.plist;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "ClipBridge uses Bluetooth to send encrypted clipboard text offline to your paired Windows PC.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "ClipBridge uses the camera to scan the offline pairing QR code displayed on Windows.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.clipbridge.ios;
+				PRODUCT_NAME = ClipBridge;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000071 /* Build configuration list for PBXNativeTarget "ClipBridge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000083 /* Debug target */,
+				A10000000000000000000084 /* Release target */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000072 /* Build configuration list for PBXProject "ClipBridge" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000081 /* Debug project */,
+				A10000000000000000000082 /* Release project */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A10000000000000000000061 /* Project object */;
+}

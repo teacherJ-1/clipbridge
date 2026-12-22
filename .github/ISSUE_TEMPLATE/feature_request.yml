@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new feature or protocol enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What offline workflow or security need does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the expected UX or protocol behavior across Windows / Android / iOS.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Alignment Check
+      options:
+        - label: Works 100% offline without cloud servers or third-party relays
+        - label: Keeps English-first bilingual UI and lightweight footprint
