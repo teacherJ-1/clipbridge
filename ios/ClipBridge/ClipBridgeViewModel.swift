@@ -57,6 +57,7 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
     var ackTimeoutTask: Task<Void, Never>?
     var scanTimeoutTask: Task<Void, Never>?
     var connectingPeripheralID: UUID?
+    var isAutoReconnectingCachedPeripheral = false
 
     // Framing State
     var pendingWriteChunks: [Data] = []
@@ -81,6 +82,7 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
             let parsed = try ClipBridgeCrypto.parsePairingInput(rawInput)
             guard persistPsk(parsed) else { return detail }
             disconnectCurrent()
+            UserDefaults.standard.removeObject(forKey: lastPeripheralDefaultsKey)
             applyPsk(parsed, persist: false)
             detail = AppStrings.t("Paired successfully.", "配对成功。")
             if isBluetoothReady {
@@ -138,7 +140,7 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
             let name = retrieved.name ?? AppStrings.t("Previously connected computer", "上次连接的电脑")
             peripherals[retrieved.identifier] = retrieved
             devices = [ClipDevice(id: retrieved.identifier, name: name, rssi: 0)]
-            connect(to: ClipDevice(id: retrieved.identifier, name: name, rssi: 0))
+            connect(to: ClipDevice(id: retrieved.identifier, name: name, rssi: 0), fallbackToScanOnFailure: true)
             return
         }
 
@@ -163,19 +165,26 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
         }
     }
 
-    func connect(to device: ClipDevice) {
+    func connect(to device: ClipDevice, fallbackToScanOnFailure: Bool = false) {
         guard let peripheral = peripherals[device.id] else { return }
         guard connectedPeripheral?.identifier != device.id, connectingPeripheralID != device.id else { return }
         disconnectCurrent()
         connectingPeripheralID = device.id
+        isAutoReconnectingCachedPeripheral = fallbackToScanOnFailure
         scanTimeoutTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled, let self, self.connectingPeripheralID == device.id else { return }
+            let shouldFallback = self.isAutoReconnectingCachedPeripheral
             self.disconnectCurrent()
-            self.status = AppStrings.t("Connection timed out.", "连接超时。")
+            if shouldFallback {
+                // Cached peripheral identifier may be stale after Windows rotates its BLE RPA.
+                self.scan(autoReconnect: false)
+            } else {
+                self.status = AppStrings.t("Connection timed out.", "连接超时。")
+            }
         }
         securityState = .connecting
-        status = AppStrings.t("Bluetooth is unavailable or not ready.", "蓝牙不可用或尚未就绪。")
+        status = AppStrings.t("Connecting...", "正在连接...")
         central.connect(peripheral)
     }
 
@@ -191,6 +200,7 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
         }
         connectedPeripheral = nil
         connectingPeripheralID = nil
+        isAutoReconnectingCachedPeripheral = false
         connectedDeviceID = nil
         writeCharacteristic = nil
         notifyCharacteristic = nil
@@ -236,13 +246,19 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
             guard !Task.isCancelled, let self, self.isSending else { return }
             self.session?.cancelPending()
             self.isSending = false
-            self.detail = "Acknowledgement timed out"
+            self.detail = AppStrings.t("Acknowledgement timed out.", "等待电脑确认超时，请重试。")
         }
     }
 
     func persistPsk(_ value: Data) -> Bool {
         do { try KeychainStore.savePsk(value); return true }
-        catch { detail = "Could not save pairing key: \(error.localizedDescription)"; return false }
+        catch {
+            detail = AppStrings.t(
+                "Could not save pairing key: \(error.localizedDescription)",
+                "无法保存配对密钥：\(error.localizedDescription)"
+            )
+            return false
+        }
     }
 
     func applyPsk(_ newPsk: Data, persist: Bool) {
@@ -293,8 +309,8 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
                 if let id = connectedPeripheral?.identifier {
                     UserDefaults.standard.set(id.uuidString, forKey: lastPeripheralDefaultsKey)
                 }
-                status = "Authenticated"
-                detail = "Secure channel ready"
+                status = AppStrings.t("Authenticated", "已认证")
+                detail = AppStrings.t("Secure channel ready", "安全通道已就绪")
             case .ack(_, let code):
                 ackTimeoutTask?.cancel()
                 isSending = false
@@ -302,6 +318,36 @@ final class ClipBridgeViewModel: NSObject, ObservableObject {
                 detail = code == 0 ? AppStrings.t("Clipboard updated", "剪贴板已更新") : AppStrings.t("Clipboard busy", "剪贴板正忙")
             }
         } catch { abortForSecurity(AppStrings.t("Authentication failed", "身份认证失败")) }
+    }
+
+    func refreshLocalizedStatus() {
+        switch securityState {
+        case .unpaired:
+            status = AppStrings.t("Pair with a computer to begin.", "请先与电脑配对。")
+            detail = ""
+        case .disconnected:
+            if let fp = keyFingerprint {
+                status = AppStrings.t("Paired (\(fp))", "已配对（\(fp)）")
+            } else {
+                status = AppStrings.t("Bluetooth disconnected.", "蓝牙连接已断开。")
+            }
+            detail = ""
+        case .scanning:
+            status = AppStrings.t("Scanning for paired computers...", "正在扫描已配对电脑...")
+            detail = ""
+        case .connecting:
+            status = AppStrings.t("Connecting...", "正在连接...")
+            detail = ""
+        case .authenticating:
+            status = AppStrings.t("Authenticating computer...", "正在验证电脑身份...")
+            detail = ""
+        case .authenticated:
+            status = AppStrings.t("Authenticated", "已认证")
+            detail = AppStrings.t("Secure channel ready", "安全通道已就绪")
+        case .securityBlocked(let warning):
+            status = AppStrings.t("Suspicious device blocked", "已拦截可疑设备")
+            detail = warning
+        }
     }
 
     func abortForSecurity(_ warning: String) {

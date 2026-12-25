@@ -1,9 +1,7 @@
 package com.clipbridge.android.protocol
 
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Arrays
 
 object ChunkCodec {
     const val HEADER_SIZE = 6
@@ -35,14 +33,15 @@ object ChunkCodec {
 
 class ChunkReassembler(private val clockMs: () -> Long = System::currentTimeMillis) {
     companion object { const val MAX_MESSAGE_BYTES = 64 * 1024 + 64; const val REASSEMBLY_TIMEOUT_MS = 20_000L }
-    private var buffer = ByteArrayOutputStream()
+    private var buffer = ByteArray(0)
+    private var bufferSize = 0
     private var currentMessageId = 0
     private var expectedChunkIndex = 0
     private var expectedChunkCount = 0
     private var lastActivityMs = 0L
 
     fun append(chunk: ByteArray): ByteArray? {
-        if (buffer.size() > 0 && clockMs() - lastActivityMs > REASSEMBLY_TIMEOUT_MS) reset()
+        if (bufferSize > 0 && clockMs() - lastActivityMs > REASSEMBLY_TIMEOUT_MS) reset()
         if (chunk.size < ChunkCodec.HEADER_SIZE + 1) {
             reset()
             return null
@@ -70,22 +69,46 @@ class ChunkReassembler(private val clockMs: () -> Long = System::currentTimeMill
         }
 
         val payloadLength = chunk.size - ChunkCodec.HEADER_SIZE
-        if (buffer.size() + payloadLength > MAX_MESSAGE_BYTES) { reset(); return null }
-        buffer.write(chunk, ChunkCodec.HEADER_SIZE, payloadLength)
+        val required = bufferSize + payloadLength
+        if (required > MAX_MESSAGE_BYTES) {
+            reset()
+            return null
+        }
+        ensureCapacity(required)
+        System.arraycopy(chunk, ChunkCodec.HEADER_SIZE, buffer, bufferSize, payloadLength)
+        bufferSize = required
         lastActivityMs = clockMs()
         expectedChunkIndex++
 
         if (expectedChunkIndex == expectedChunkCount) {
-            val completed = buffer.toByteArray()
+            val completed = buffer.copyOf(bufferSize)
             reset()
             return completed
         }
         return null
     }
 
+    private fun ensureCapacity(required: Int) {
+        if (required <= buffer.size) return
+        var nextCapacity = maxOf(256, buffer.size * 2)
+        while (nextCapacity < required) {
+            nextCapacity *= 2
+        }
+        nextCapacity = minOf(nextCapacity, MAX_MESSAGE_BYTES)
+        val next = ByteArray(nextCapacity)
+        if (bufferSize > 0) {
+            System.arraycopy(buffer, 0, next, 0, bufferSize)
+        }
+        buffer.fill(0)
+        buffer = next
+    }
+
     fun reset() {
-        buffer.toByteArray().fill(0)
-        buffer = ByteArrayOutputStream()
+        if (buffer.isNotEmpty()) {
+            buffer.fill(0)
+            buffer = ByteArray(0)
+        }
+        bufferSize = 0
         currentMessageId = 0
         expectedChunkIndex = 0
         expectedChunkCount = 0

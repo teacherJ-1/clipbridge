@@ -28,10 +28,14 @@ class ClientSession(psk: ByteArray) {
     private var nextSequence: Long = 1L
     private var pendingAckSequence: Long? = null
 
+    var isZh: Boolean = false
+
     val currentPhase: Phase get() = phase
     val isAuthenticated: Boolean get() = phase == Phase.AUTHENTICATED && sessionKeys != null
     val isAwaitingHandshake: Boolean
         get() = phase == Phase.AWAITING_SERVER_HELLO || phase == Phase.AWAITING_SESSION_READY
+
+    private fun msg(en: String, zh: String): String = if (isZh) zh else en
 
     fun beginHandshake(): ByteArray {
         reset()
@@ -57,14 +61,26 @@ class ClientSession(psk: ByteArray) {
     fun encryptClipboardText(text: String): Pair<Long, ByteArray> {
         val keys = sessionKeys
         if (!isAuthenticated || keys == null) {
-            throw ClipBridgeCryptoException("Secure channel is not ready. Complete mutual authentication first.")
+            throw ClipBridgeCryptoException(
+                msg("Secure channel is not ready. Complete mutual authentication first.", "安全通道尚未就绪，请先完成双向认证。")
+            )
+        }
+        if (pendingAckSequence != null) {
+            throw ClipBridgeCryptoException(
+                msg("Previous transfer is still awaiting acknowledgement.", "上一条剪贴板仍在等待电脑确认。")
+            )
         }
         if (text.isEmpty()) {
-            throw ClipBridgeCryptoException("No text to send")
+            throw ClipBridgeCryptoException(msg("No text to send", "没有可发送的文本"))
         }
         val utf8 = text.toByteArray(Charsets.UTF_8)
         if (utf8.size > ClipBridgeCrypto.MAXIMUM_CLIPBOARD_BYTES) {
-            throw ClipBridgeCryptoException("Text exceeds 64 KiB limit (currently ${utf8.size} bytes)")
+            throw ClipBridgeCryptoException(
+                msg(
+                    "Text exceeds 64 KiB limit (currently ${utf8.size} bytes)",
+                    "文本超过 64 KiB 限制（当前 ${utf8.size} 字节）"
+                )
+            )
         }
         val seq = nextSequence++
         val frame = ClipBridgeCrypto.encryptClipPayload(keys.clientToServerKey, seq, utf8)
@@ -72,8 +88,13 @@ class ClientSession(psk: ByteArray) {
         return seq to frame
     }
 
+    fun cancelPendingAck() {
+        pendingAckSequence = null
+    }
+
     fun reset() {
         ephemeralKeyPair = null
+        clientNonce?.fill(0)
         clientNonce = null
         sessionKeys?.wipe()
         sessionKeys = null
@@ -98,7 +119,9 @@ class ClientSession(psk: ByteArray) {
             kp == null || cNonce == null
         ) {
             reset()
-            return ClientSessionEvent.SecurityFailure("Malformed handshake response. Connection closed.")
+            return ClientSessionEvent.SecurityFailure(
+                msg("Malformed handshake response. Connection closed.", "握手响应格式异常，已断开连接。")
+            )
         }
 
         val sNonceStart = 2
@@ -119,12 +142,16 @@ class ClientSession(psk: ByteArray) {
                 derivedKeys.wipe()
                 reset()
                 return ClientSessionEvent.SecurityFailure(
-                    "Security validation failed: target computer authentication failed."
+                    msg(
+                        "Security validation failed: target computer authentication failed.",
+                        "安全校验失败：目标电脑未通过身份认证，可能存在蓝牙冒充风险。"
+                    )
                 )
             }
 
             sessionKeys = derivedKeys
             ephemeralKeyPair = null
+            clientNonce?.fill(0)
             clientNonce = null
             phase = Phase.AWAITING_SESSION_READY
 
@@ -132,7 +159,12 @@ class ClientSession(psk: ByteArray) {
             ClientSessionEvent.SendClientFinish(ClipBridgeCrypto.buildClientFinish(clientTag))
         } catch (e: Exception) {
             reset()
-            ClientSessionEvent.SecurityFailure("Handshake validation failed (${e.message}). Connection aborted.")
+            ClientSessionEvent.SecurityFailure(
+                msg(
+                    "Handshake validation failed (${e.message}). Connection aborted.",
+                    "握手验证失败（${e.message}），连接已中止。"
+                )
+            )
         }
     }
 
@@ -141,17 +173,35 @@ class ClientSession(psk: ByteArray) {
         val status = keys?.let { ClipBridgeCrypto.verifySessionReady(it.serverToClientKey, message) }
         if (phase != Phase.AWAITING_SESSION_READY || status != 0x00.toByte() || keys == null) {
             reset()
-            return ClientSessionEvent.SecurityFailure("Computer rejected the secure session request.")
+            return ClientSessionEvent.SecurityFailure(
+                msg("Computer rejected the secure session request.", "电脑拒绝了安全会话请求。")
+            )
         }
         phase = Phase.AUTHENTICATED
         return ClientSessionEvent.Authenticated
     }
 
     private fun handleClipAck(message: ByteArray): ClientSessionEvent {
-        val keys = sessionKeys ?: return ClientSessionEvent.Ignored
+        val keys = sessionKeys
+        if (phase != Phase.AUTHENTICATED || keys == null) {
+            reset()
+            return ClientSessionEvent.SecurityFailure(
+                msg("Unexpected acknowledgement before authentication.", "尚未完成安全认证即收到异常确认帧，已断开连接。")
+            )
+        }
         val ack = ClipBridgeCrypto.parseClipAck(keys.serverToClientKey, message)
-            ?: return ClientSessionEvent.SecurityFailure("Clip acknowledgement authentication failed")
-        if (ack.sequence != pendingAckSequence) return ClientSessionEvent.Ignored
+            ?: run {
+                reset()
+                return ClientSessionEvent.SecurityFailure(
+                    msg("Clip acknowledgement authentication failed.", "剪贴板确认帧身份校验失败，已断开连接。")
+                )
+            }
+        if (ack.sequence != pendingAckSequence) {
+            reset()
+            return ClientSessionEvent.SecurityFailure(
+                msg("Clip acknowledgement sequence mismatch.", "剪贴板确认序号不匹配，已重置会话。")
+            )
+        }
         pendingAckSequence = null
         return ClientSessionEvent.AckReceived(ack.sequence, ack.status == 0x00.toByte())
     }

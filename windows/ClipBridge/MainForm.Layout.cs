@@ -230,11 +230,7 @@ internal sealed partial class MainForm : Form
         copyCodeButton.Height = 32;
         copyCodeButton.Margin = new Padding(0, 0, 5, 0);
         SketchbookTheme.StyleSecondaryButton(copyCodeButton);
-        copyCodeButton.Click += (_, _) =>
-        {
-            AppendLog(TryWriteClipboard(ClipBridgeCrypto.FormatPairingCode(psk))
-                ? Strings.LogCopiedCode : Strings.LogClipBusy);
-        };
+        copyCodeButton.Click += (_, _) => CopyPairingCodeToClipboard();
         rotateKeyButton.Dock = DockStyle.Fill;
         rotateKeyButton.Height = 32;
         rotateKeyButton.Margin = new Padding(5, 0, 0, 0);

@@ -10,6 +10,14 @@ internal enum HandshakePhase
     Authenticated
 }
 
+internal sealed class RateLimitState
+{
+    public int FailedAttempts { get; set; }
+    public DateTimeOffset FirstFailureUtc { get; set; } = DateTimeOffset.MinValue;
+    public DateTimeOffset LockedUntilUtc { get; set; } = DateTimeOffset.MinValue;
+    public DateTimeOffset LastTouchedUtc { get; set; } = DateTimeOffset.MinValue;
+}
+
 internal sealed class DeviceState
 {
     public ChunkReassembler Reassembler { get; } = new();
@@ -19,9 +27,6 @@ internal sealed class DeviceState
     public ulong LastAcceptedSequence { get; set; }
     public DateTimeOffset LastActivityUtc { get; set; } = DateTimeOffset.MinValue;
     public DateTimeOffset LastTouchedUtc { get; set; } = DateTimeOffset.MinValue;
-    public int FailedAttempts { get; set; }
-    public DateTimeOffset FirstFailureUtc { get; set; } = DateTimeOffset.MinValue;
-    public DateTimeOffset LockedUntilUtc { get; set; } = DateTimeOffset.MinValue;
 
     public void ResetSession()
     {

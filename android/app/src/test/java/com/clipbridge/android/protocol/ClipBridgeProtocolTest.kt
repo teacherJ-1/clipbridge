@@ -172,8 +172,49 @@ class ClipBridgeProtocolTest {
         val ackFrame = ClipBridgeCrypto.buildClipAck(serverKeys.serverToClientKey, 1L, 0x00)
         val ackEvent = client.handleServerMessage(ackFrame)
         assertTrue(ackEvent is ClientSessionEvent.AckReceived && ackEvent.clipboardWritten)
+
+        // 6. Reject concurrent send while awaiting ACK, and abort session on mismatched ACK sequence
+        val (seq2, _) = client.encryptClipboardText("second")
+        assertEquals(2L, seq2)
+        org.junit.Assert.assertThrows(ClipBridgeCryptoException::class.java) {
+            client.encryptClipboardText("concurrent-third")
+        }
+        val wrongSeqAck = ClipBridgeCrypto.buildClipAck(serverKeys.serverToClientKey, 99L, 0x00)
+        val mismatchEvent = client.handleServerMessage(wrongSeqAck)
+        assertTrue(mismatchEvent is ClientSessionEvent.SecurityFailure)
+        assertEquals(ClientSession.Phase.IDLE, client.currentPhase)
+    }
+
+    @Test
+    fun clientSession_forgedClipAckResetsSession() {
+        val psk = ClipBridgeCrypto.randomBytes(16)
+        val client = ClientSession(psk)
+        val clientHello = client.beginHandshake()
+        val cNonce = clientHello.copyOfRange(2, 18)
+        val cPub = clientHello.copyOfRange(18, 83)
+
+        val serverKp = ClipBridgeCrypto.createEphemeralP256()
+        val sNonce = ClipBridgeCrypto.randomBytes(16)
+        val sPub = ClipBridgeCrypto.exportUncompressedP256PublicKey(serverKp.public as ECPublicKey)
+        val shared = ClipBridgeCrypto.deriveP256SharedSecret(serverKp.private as ECPrivateKey, cPub)
+        val transcript = ClipBridgeCrypto.buildHandshakeTranscript(cNonce, cPub, sNonce, sPub)
+        val serverKeys = ClipBridgeCrypto.deriveSessionKeys(shared, psk, cNonce, sNonce)
+        val serverTag = ClipBridgeCrypto.computeServerAuthTag(serverKeys.serverAuthKey, transcript)
+        val serverHello = ByteArray(115).apply {
+            this[0] = CBMessageType.SERVER_HELLO
+            this[1] = ClipBridgeCrypto.PROTOCOL_VERSION
+            System.arraycopy(sNonce, 0, this, 2, 16)
+            System.arraycopy(sPub, 0, this, 18, 65)
+            System.arraycopy(serverTag, 0, this, 83, 32)
+        }
+        assertTrue(client.handleServerMessage(serverHello) is ClientSessionEvent.SendClientFinish)
+        assertTrue(client.handleServerMessage(ClipBridgeCrypto.buildSessionReady(serverKeys.serverToClientKey)) is ClientSessionEvent.Authenticated)
+
+        client.encryptClipboardText("hello")
+        val ackFrame = ClipBridgeCrypto.buildClipAck(serverKeys.serverToClientKey, 1L, 0x00)
         val forgedAck = ackFrame.clone().apply { this[10] = (this[10].toInt() xor 1).toByte() }
         assertTrue(client.handleServerMessage(forgedAck) is ClientSessionEvent.SecurityFailure)
+        assertEquals(ClientSession.Phase.IDLE, client.currentPhase)
     }
 
     @Test

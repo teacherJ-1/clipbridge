@@ -182,4 +182,42 @@ final class ClipBridgeProtocolTests: XCTestCase {
         XCTAssertThrowsError(try client.receive(ack))
         XCTAssertEqual(client.phase, .idle)
     }
+
+    func testReassemblySlidingIdleTimeout() {
+        let payload = Data(repeating: 0x5A, count: 30)
+        let chunks = ChunkCodec.split(messageID: 2, payload: payload, maxChunkBytes: 20)
+        XCTAssertEqual(chunks.count, 3)
+
+        var now = Date(timeIntervalSince1970: 0)
+        let receiver = ChunkReassembler(clock: { now })
+        XCTAssertNil(receiver.append(chunks[0]))
+        now = now.addingTimeInterval(15)
+        XCTAssertNil(receiver.append(chunks[1]))
+        now = now.addingTimeInterval(15)
+        XCTAssertEqual(receiver.append(chunks[2]), payload)
+
+        now = Date(timeIntervalSince1970: 100)
+        XCTAssertNil(receiver.append(chunks[0]))
+        now = now.addingTimeInterval(15)
+        XCTAssertNil(receiver.append(chunks[1]))
+        now = now.addingTimeInterval(20.1)
+        XCTAssertNil(receiver.append(chunks[2]))
+    }
+
+    func testEnglishErrorsContainNoCjk() {
+        UserDefaults.standard.set("en", forKey: "clipbridge_lang")
+        let samples = [
+            ClipBridgeCryptoError.serverAuthenticationFailed.errorDescription ?? "",
+            ClipBridgeCryptoError.payloadTooLarge.errorDescription ?? "",
+            ClipBridgeCryptoError.invalidPairingCode("Invalid Base32 character.").errorDescription ?? "",
+            AppStrings.t("Authenticated", "已认证"),
+            AppStrings.t("Secure channel ready", "安全通道已就绪"),
+        ]
+        for text in samples {
+            XCTAssertNil(
+                text.range(of: "[\\u{4E00}-\\u{9FFF}\\u{3000}-\\u{303F}\\u{FF00}-\\u{FFEF}]", options: .regularExpression),
+                "Unexpected CJK in English string: \(text)"
+            )
+        }
+    }
 }

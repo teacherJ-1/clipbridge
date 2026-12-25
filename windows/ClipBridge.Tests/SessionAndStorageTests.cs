@@ -157,6 +157,93 @@ public sealed partial class SecurityProtocolTests
     }
 
     [TestMethod]
+    public void AntiProbing_FortyLockedAttackers_DoNotBlockLegitimateClient()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var psk = ClipBridgeCrypto.GeneratePsk();
+        using var server = new SecureSessionManager(psk, () => now);
+
+        var existingKeys = PerformClientHandshake(server, "legit-existing", psk, maxChunkBytes: 180);
+        Assert.AreEqual(1, server.AuthenticatedSessionCount);
+
+        // 40 distinct spoofed BLE addresses each trigger a 60-second lockout.
+        for (int attacker = 0; attacker < 40; attacker++)
+        {
+            var id = $"attacker-{attacker:D2}";
+            SessionProcessResult? res = null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                now = now.AddMilliseconds(1);
+                res = server.ProcessIncomingChunk(id, new byte[] { 0xFF, 0x00, 0x01 });
+                Assert.IsFalse(res.Accepted);
+            }
+            Assert.IsNotNull(res);
+            Assert.IsTrue(res.IsLockedOut);
+        }
+
+        // All 40 attackers remain blocked during their 60s cooldown.
+        for (int attacker = 0; attacker < 40; attacker++)
+        {
+            var probe = server.ProcessIncomingChunk($"attacker-{attacker:D2}", new byte[] { 0x01, 0x00, 0x00 });
+            Assert.IsFalse(probe.Accepted);
+            Assert.IsTrue(probe.IsLockedOut);
+        }
+
+        // Existing authenticated session was never evicted and still delivers clipboard text.
+        var existingFrame = ClipBridgeCrypto.EncryptClipPayload(
+            existingKeys.ClientToServerKey, 1, ClipboardPayloadType.Utf8Text, "existing-ok"u8);
+        var existingResult = SendSingleMessage(server, "legit-existing", existingFrame, maxChunkBytes: 180);
+        Assert.IsTrue(existingResult.Accepted);
+        Assert.AreEqual("existing-ok", existingResult.ReceivedText);
+
+        // A brand-new legitimate client can still complete mutual authentication and deliver text.
+        var newKeys = PerformClientHandshake(server, "legit-new", psk, maxChunkBytes: 180);
+        var newFrame = ClipBridgeCrypto.EncryptClipPayload(
+            newKeys.ClientToServerKey, 1, ClipboardPayloadType.Utf8Text, "new-client-ok"u8);
+        var newResult = SendSingleMessage(server, "legit-new", newFrame, maxChunkBytes: 180);
+        Assert.IsTrue(newResult.Accepted);
+        Assert.AreEqual("new-client-ok", newResult.ReceivedText);
+        Assert.AreEqual(2, server.AuthenticatedSessionCount);
+    }
+
+    [TestMethod]
+    public void AntiProbing_UnauthenticatedFlood_PreservesAuthenticatedSessionAndLockoutCounters()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var psk = ClipBridgeCrypto.GeneratePsk();
+        using var server = new SecureSessionManager(psk, () => now);
+
+        var legitKeys = PerformClientHandshake(server, "legit-phone", psk, maxChunkBytes: 180);
+
+        // 40 attackers each send 4 bad packets (just below the 5-failure lockout threshold).
+        for (int attacker = 0; attacker < 40; attacker++)
+        {
+            var id = $"prober-{attacker:D2}";
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                now = now.AddMilliseconds(1);
+                var r = server.ProcessIncomingChunk(id, new byte[] { 0xFF, 0x00, 0x01 });
+                Assert.IsFalse(r.Accepted);
+                Assert.IsFalse(r.IsLockedOut);
+            }
+        }
+
+        // The 5th bad packet from prober-00 still locks it out even though its active session slot was evicted.
+        now = now.AddMilliseconds(1);
+        var fifth = server.ProcessIncomingChunk("prober-00", new byte[] { 0xFF, 0x00, 0x01 });
+        Assert.IsFalse(fifth.Accepted);
+        Assert.IsTrue(fifth.IsLockedOut);
+
+        // Authenticated session survived the flood intact.
+        Assert.AreEqual(1, server.AuthenticatedSessionCount);
+        var frame = ClipBridgeCrypto.EncryptClipPayload(
+            legitKeys.ClientToServerKey, 1, ClipboardPayloadType.Utf8Text, "still-connected"u8);
+        var delivered = SendSingleMessage(server, "legit-phone", frame, maxChunkBytes: 180);
+        Assert.IsTrue(delivered.Accepted);
+        Assert.AreEqual("still-connected", delivered.ReceivedText);
+    }
+
+    [TestMethod]
     public void QrRuleThree_AddsFortyForFinderLikeRowOrColumn()
     {
         // A checkerboard avoids runs, solid blocks and dark-module imbalance.

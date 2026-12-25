@@ -42,6 +42,7 @@ internal sealed partial class MainForm : Form
     private readonly ListBox logListBox = new();
     private readonly NotifyIcon trayIcon = new();
     private readonly System.Windows.Forms.Timer stealthTimer = new();
+    private readonly System.Windows.Forms.Timer clipboardClearTimer = new();
 
     private ToolStripMenuItem? trayShowItem;
     private ToolStripMenuItem? trayWakeItem;
@@ -51,6 +52,7 @@ internal sealed partial class MainForm : Form
 
     private Icon? currentTrayIcon;
     private int stealthRemainingSeconds;
+    private uint? copiedCodeClipboardSequence;
     private bool allowActualExit;
     private bool isInitializingControls = true;
 
@@ -71,6 +73,8 @@ internal sealed partial class MainForm : Form
 
         stealthTimer.Interval = 1000;
         stealthTimer.Tick += OnStealthTimerTick;
+        clipboardClearTimer.Interval = 60_000;
+        clipboardClearTimer.Tick += OnClipboardClearTimerTick;
 
         if (newlyGenerated)
         {
@@ -195,6 +199,14 @@ internal sealed partial class MainForm : Form
         closing.Cancel();
         stealthTimer.Tick -= OnStealthTimerTick;
         stealthTimer.Dispose();
+        clipboardClearTimer.Tick -= OnClipboardClearTimerTick;
+        clipboardClearTimer.Stop();
+        clipboardClearTimer.Dispose();
+        if (copiedCodeClipboardSequence is uint seq)
+        {
+            ClipboardHelper.TryClearIfUnchanged(IsHandleCreated ? Handle : IntPtr.Zero, seq);
+            copiedCodeClipboardSequence = null;
+        }
         Shown -= OnShownStartReceiver;
         receiver.StatusChanged -= OnReceiverStatusChanged;
         receiver.SecurityLog -= OnSecurityLog;
@@ -207,6 +219,7 @@ internal sealed partial class MainForm : Form
         trayIcon.ContextMenuStrip?.Dispose();
         trayIcon.Dispose();
         currentTrayIcon?.Dispose();
+        closing.Dispose();
     }
 
     private bool SafeUiInvoke(Action action)

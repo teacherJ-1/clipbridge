@@ -272,8 +272,12 @@ public static class ClipBridgeCrypto
         }
         Span<byte> expected = stackalloc byte[HmacTagLength];
         HMACSHA256.HashData(serverToClientKey, frame[..2], expected);
+        if (!CryptographicOperations.FixedTimeEquals(expected, frame[2..]))
+        {
+            return false;
+        }
         status = frame[1];
-        return CryptographicOperations.FixedTimeEquals(expected, frame[2..]);
+        return true;
     }
 
     public static byte[] BuildClipAck(ReadOnlySpan<byte> serverToClientKey, ulong sequence, byte status)

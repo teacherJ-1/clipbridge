@@ -234,7 +234,17 @@ public sealed class BleReceiverService : IDisposable
                 return;
             }
 
-            var deviceId = args.Session?.DeviceId?.Id ?? $"anon-{(args.Session is null ? RuntimeHelpers.GetHashCode(args) : RuntimeHelpers.GetHashCode(args.Session))}";
+            if (disposed)
+            {
+                return;
+            }
+
+            // Use a stable fallback bucket when Session is absent so per-write probes cannot bypass rate limiting.
+            var deviceId = !string.IsNullOrEmpty(args.Session?.DeviceId?.Id)
+                ? args.Session.DeviceId.Id
+                : args.Session is not null
+                    ? $"anon-session-{RuntimeHelpers.GetHashCode(args.Session)}"
+                    : "anon-unknown";
             var reader = DataReader.FromBuffer(request.Value);
             var bytes = new byte[reader.UnconsumedBufferLength];
             reader.ReadBytes(bytes);
@@ -302,55 +312,71 @@ public sealed class BleReceiverService : IDisposable
 
     private async Task SendNotificationToDeviceAsync(string deviceId, byte[] message)
     {
-        await notifyLock.WaitAsync();
+        if (disposed) return;
+        bool entered = false;
         try
         {
-        var notify = notifyCharacteristic;
-        if (notify is null)
-        {
-            return;
-        }
-
-        GattSubscribedClient? targetClient = null;
-        foreach (var client in notify.SubscribedClients)
-        {
-            if (string.Equals(client.Session?.DeviceId?.Id, deviceId, StringComparison.Ordinal))
+            await notifyLock.WaitAsync();
+            entered = true;
+            var notify = notifyCharacteristic;
+            if (notify is null || disposed)
             {
-                targetClient = client;
-                break;
+                return;
+            }
+
+            GattSubscribedClient? targetClient = null;
+            foreach (var client in notify.SubscribedClients)
+            {
+                if (string.Equals(client.Session?.DeviceId?.Id, deviceId, StringComparison.Ordinal))
+                {
+                    targetClient = client;
+                    break;
+                }
+            }
+
+            if (targetClient is null)
+            {
+                return;
+            }
+
+            // ATT notification overhead is 3 bytes
+            int maxPdu = targetClient.Session?.MaxPduSize ?? 23;
+            int maxChunkBytes = Math.Max(20, maxPdu - 3);
+            ushort messageId = nextNotifyMessageId++;
+            if (nextNotifyMessageId == 0) nextNotifyMessageId = 1;
+
+            var chunks = ChunkCodec.Split(messageId, message, maxChunkBytes);
+            foreach (var chunk in chunks)
+            {
+                var notifyResult = await notify.NotifyValueAsync(chunk.AsBuffer(), targetClient);
+                if (notifyResult.Status != GattCommunicationStatus.Success)
+                {
+                    SecurityLog?.Invoke(Strings.NotifyInterrupted(notifyResult.Status));
+                    break;
+                }
             }
         }
-
-        if (targetClient is null)
+        catch (ObjectDisposedException) when (disposed)
         {
-            return;
+            // Shutdown raced with an in-flight notification.
         }
-
-        // ATT notification overhead is 3 bytes
-        int maxPdu = targetClient.Session?.MaxPduSize ?? 23;
-        int maxChunkBytes = Math.Max(20, maxPdu - 3);
-        ushort messageId = nextNotifyMessageId++;
-        if (nextNotifyMessageId == 0) nextNotifyMessageId = 1;
-
-        var chunks = ChunkCodec.Split(messageId, message, maxChunkBytes);
-        foreach (var chunk in chunks)
+        finally
         {
-            var notifyResult = await notify.NotifyValueAsync(chunk.AsBuffer(), targetClient);
-            if (notifyResult.Status != GattCommunicationStatus.Success)
+            if (entered)
             {
-                SecurityLog?.Invoke(Strings.NotifyInterrupted(notifyResult.Status));
-                break;
+                try { notifyLock.Release(); }
+                catch (ObjectDisposedException) { }
             }
         }
-        }
-        finally { notifyLock.Release(); }
     }
 
     public void Dispose()
     {
         if (disposed) return;
-        Stop();
         disposed = true;
+        Stop();
         sessionManager.Dispose();
+        notifyLock.Dispose();
+        lifecycleLock.Dispose();
     }
 }

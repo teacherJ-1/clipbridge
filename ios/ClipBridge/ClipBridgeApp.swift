@@ -70,6 +70,7 @@ private struct ContentView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button {
                         lang.toggle()
+                        model.refreshLocalizedStatus()
                     } label: {
                         Text(lang.toggleLabel)
                             .font(.caption.bold())
@@ -122,13 +123,17 @@ private struct ContentView: View {
                 }
             }
             .alert(lang.t("Replace pairing key?", "替换配对密钥？"), isPresented: $showPairReplacementAlert) {
-                Button(lang.t("Cancel", "取消"), role: .cancel) { pendingPairInput = nil }
+                Button(lang.t("Cancel", "取消"), role: .cancel) {
+                    pendingPairInput = nil
+                    pendingFingerprint = ""
+                }
                 Button(lang.t("Replace", "替换"), role: .destructive) {
                     if let pendingPairInput, let err = model.pair(using: pendingPairInput) {
                         pairError = err
                         showingManualPair = true
                     }
                     pendingPairInput = nil
+                    pendingFingerprint = ""
                 }
             } message: {
                 Text(lang.t("New fingerprint: \(pendingFingerprint). Replace the current key?", "新指纹为 \(pendingFingerprint)，是否替换当前密钥？"))
@@ -136,8 +141,9 @@ private struct ContentView: View {
             .sheet(isPresented: $showingQRScanner) {
                 QRScannerSheet { scanned in
                     do {
-                        _ = try ClipBridgeCrypto.parsePairingInput(scanned)
+                        let key = try ClipBridgeCrypto.parsePairingInput(scanned)
                         if model.isPaired {
+                            pendingFingerprint = ClipBridgeCrypto.deriveBleProfile(psk: key).keyFingerprint
                             pendingPairInput = scanned
                             showPairReplacementAlert = true
                         } else if let err = model.pair(using: scanned) {
@@ -145,7 +151,8 @@ private struct ContentView: View {
                             showingManualPair = true
                         }
                     } catch {
-                        if let err = model.pair(using: scanned) { pairError = err; showingManualPair = true }
+                        pairError = error.localizedDescription
+                        showingManualPair = true
                     }
                 }
             }

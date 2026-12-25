@@ -94,8 +94,8 @@ public static partial class Strings
         "Require OS-level BLE link encryption (dual-layer)",
         "同时启用系统级 BLE 配对加密（双层加密）");
     public static string ChkMaskPreview => T(
-        "Privacy mask: hide clipboard text in logs & notifications",
-        "防窥模式：日志与气泡不显示剪贴板正文");
+        "Privacy mode: mask logs & exclude from Win+V / Cloud Clipboard",
+        "防窥模式：隐藏日志正文，且不写入 Win+V 历史与云剪贴板");
 
     public static string QrHint => T(
         "Scan with ClipBridge (iPhone / Android) or paste the code. BLE UUIDs are derived offline from this key.",
@@ -137,8 +137,8 @@ public static partial class Strings
         $"Loaded local pairing key (fingerprint {fp}).",
         $"已加载本地配对密钥（指纹 {fp}）。");
     public static string LogCopiedCode => T(
-        "Copied offline pairing code to local clipboard.",
-        "已复制离线配对码到本机剪贴板。");
+        "Copied offline pairing code (excluded from clipboard history; auto-clears in 60s).",
+        "已复制离线配对码（已排除剪贴板历史与云同步，60 秒后自动清空）。");
     public static string LogStoppedManual => T(
         "Stopped BLE advertising (stealth mode active).",
         "已停止 BLE 广播（当前处于隐身状态）。");

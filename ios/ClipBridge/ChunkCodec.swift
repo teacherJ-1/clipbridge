@@ -31,7 +31,7 @@ final class ChunkReassembler {
     private var currentMessageID: UInt16 = 0
     private var expectedChunkIndex: UInt16 = 0
     private var expectedChunkCount: UInt16 = 0
-    private var startedAt: Date?
+    private var lastActivityAt: Date?
 
     init(clock: @escaping () -> Date = Date.init) { self.clock = clock }
 
@@ -51,12 +51,11 @@ final class ChunkReassembler {
         }
 
         if total > Self.maximumChunkCount { reset(); return nil }
-        if let startedAt, clock().timeIntervalSince(startedAt) > Self.reassemblyTimeoutSeconds { reset() }
+        if let lastActivityAt, clock().timeIntervalSince(lastActivityAt) > Self.reassemblyTimeoutSeconds { reset() }
         if idx == 0 {
             reset()
             currentMessageID = msgID
             expectedChunkCount = total
-            startedAt = clock()
         }
 
         guard msgID == currentMessageID, total == expectedChunkCount, idx == expectedChunkIndex else {
@@ -67,22 +66,30 @@ final class ChunkReassembler {
         let payload = chunk.subdata(in: ChunkCodec.headerSize..<chunk.count)
         guard buffer.count + payload.count <= Self.maximumMessageBytes else { reset(); return nil }
         buffer.append(payload)
+        lastActivityAt = clock()
         expectedChunkIndex += 1
 
         if expectedChunkIndex == expectedChunkCount {
             let completed = buffer
-            reset()
+            buffer = Data()
+            currentMessageID = 0
+            expectedChunkIndex = 0
+            expectedChunkCount = 0
+            lastActivityAt = nil
             return completed
         }
         return nil
     }
 
     func reset() {
+        if !buffer.isEmpty {
+            buffer.resetBytes(in: buffer.startIndex..<buffer.endIndex)
+        }
         buffer.removeAll(keepingCapacity: false)
         currentMessageID = 0
         expectedChunkIndex = 0
         expectedChunkCount = 0
-        startedAt = nil
+        lastActivityAt = nil
     }
 }
 

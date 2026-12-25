@@ -12,12 +12,15 @@ public sealed record SessionProcessResult(
 public sealed class SecureSessionManager : IDisposable
 {
     public const int MaxTrackedDevices = 32;
+    public const int MaxLockoutEntries = 128;
     private const int MaxFailedAttemptsBeforeLockout = 5;
     private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan LockoutDuration = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SessionIdleTimeout = TimeSpan.FromMinutes(15);
     private readonly object syncRoot = new();
     private readonly Dictionary<string, DeviceState> devices = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RateLimitState> lockoutTable = new(StringComparer.Ordinal);
     private readonly Func<DateTimeOffset> clock;
     private byte[] psk;
     public SecureSessionManager(byte[] psk, Func<DateTimeOffset>? clock = null)
@@ -41,6 +44,7 @@ public sealed class SecureSessionManager : IDisposable
             psk = (byte[])newPsk.Clone();
             foreach (var state in devices.Values) state.ResetSession();
             devices.Clear();
+            lockoutTable.Clear();
         }
     }
     public void DisconnectDevice(string deviceId)
@@ -50,6 +54,7 @@ public sealed class SecureSessionManager : IDisposable
             if (devices.TryGetValue(deviceId, out var state))
             {
                 state.ResetSession();
+                devices.Remove(deviceId);
             }
         }
     }
@@ -77,12 +82,21 @@ public sealed class SecureSessionManager : IDisposable
         lock (syncRoot)
         {
             var now = clock();
+            if (lockoutTable.TryGetValue(deviceId, out var rateLimit) && rateLimit.LockedUntilUtc > now)
+            {
+                rateLimit.LastTouchedUtc = now;
+                return new SessionProcessResult(
+                    Accepted: false,
+                    SecurityAlert: Strings.DeviceBlocked(ShortDeviceId(deviceId)),
+                    IsLockedOut: true);
+            }
             if (!devices.TryGetValue(deviceId, out var state))
             {
                 PruneStaleDevices(now);
                 if (devices.Count >= MaxTrackedDevices)
                 {
-                    var evictable = devices.Where(pair => pair.Value.LockedUntilUtc <= now)
+                    // Authenticated sessions require the offline PSK and are never evicted by unauthenticated traffic.
+                    var evictable = devices.Where(pair => pair.Value.Phase != HandshakePhase.Authenticated)
                         .OrderBy(pair => pair.Value.Phase == HandshakePhase.Idle ? 0 : 1)
                         .ThenBy(pair => pair.Value.LastTouchedUtc)
                         .FirstOrDefault();
@@ -97,16 +111,9 @@ public sealed class SecureSessionManager : IDisposable
                 devices[deviceId] = state;
             }
             state.LastTouchedUtc = now;
-            if (state.LockedUntilUtc > now)
-            {
-                return new SessionProcessResult(
-                    Accepted: false,
-                    SecurityAlert: Strings.DeviceBlocked(ShortDeviceId(deviceId)),
-                    IsLockedOut: true);
-            }
             if (!state.Reassembler.TryAppend(chunk, now, out var message, out var chunkError))
             {
-                var locked = RecordFailure(state, now);
+                var locked = RecordFailure(deviceId, state, now);
                 return new SessionProcessResult(
                     Accepted: false,
                     SecurityAlert: locked
@@ -127,7 +134,7 @@ public sealed class SecureSessionManager : IDisposable
     {
         if (message.Length < 2)
         {
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: Strings.EmptyMessage(ShortDeviceId(deviceId)),
@@ -147,7 +154,7 @@ public sealed class SecureSessionManager : IDisposable
         const int expectedLength = 1 + 1 + ClipBridgeCrypto.NonceLength + ClipBridgeCrypto.UncompressedP256PublicKeyLength;
         if (message.Length != expectedLength || message[1] != ClipBridgeCrypto.ProtocolVersion)
         {
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: Strings.BadHandshake(ShortDeviceId(deviceId)),
@@ -189,7 +196,7 @@ public sealed class SecureSessionManager : IDisposable
         catch (Exception ex) when (ex is CryptographicException or PlatformNotSupportedException { InnerException: CryptographicException } or ArgumentException)
         {
             state.ResetSession();
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: Strings.BadPoint(ShortDeviceId(deviceId)),
@@ -202,10 +209,10 @@ public sealed class SecureSessionManager : IDisposable
         if (state.Phase != HandshakePhase.AwaitingClientFinish ||
             state.ExpectedClientTag is null ||
             message.Length != expectedLength ||
-            now - state.LastActivityUtc > TimeSpan.FromSeconds(30))
+            now - state.LastActivityUtc > HandshakeTimeout)
         {
             state.ResetSession();
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: Strings.BadFinish(ShortDeviceId(deviceId)),
@@ -215,7 +222,7 @@ public sealed class SecureSessionManager : IDisposable
         if (!ClipBridgeCrypto.FixedTimeEquals(clientTag, state.ExpectedClientTag))
         {
             state.ResetSession();
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: locked
@@ -224,10 +231,11 @@ public sealed class SecureSessionManager : IDisposable
                 IsLockedOut: locked);
         }
         state.Phase = HandshakePhase.Authenticated;
+        CryptographicOperations.ZeroMemory(state.ExpectedClientTag);
         state.ExpectedClientTag = null;
         state.LastAcceptedSequence = 0;
-        state.FailedAttempts = 0;
         state.LastActivityUtc = now;
+        lockoutTable.Remove(deviceId);
         var ready = ClipBridgeCrypto.BuildSessionReady(state.Keys!.ServerToClientKey);
         return new SessionProcessResult(Accepted: true, ResponseMessage: ready);
     }
@@ -235,7 +243,7 @@ public sealed class SecureSessionManager : IDisposable
     {
         if (state.Phase != HandshakePhase.Authenticated || state.Keys is null)
         {
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: Strings.UnauthorizedWrite(ShortDeviceId(deviceId)),
@@ -253,7 +261,7 @@ public sealed class SecureSessionManager : IDisposable
             var (sequence, payloadType, plaintext) = ClipBridgeCrypto.DecryptClipPayload(state.Keys.ClientToServerKey, message);
             if (sequence == 0 || sequence <= state.LastAcceptedSequence)
             {
-                var locked = RecordFailure(state, now);
+                var locked = RecordFailure(deviceId, state, now);
                 return new SessionProcessResult(
                     Accepted: false,
                     SecurityAlert: Strings.ReplayBlocked(ShortDeviceId(deviceId), sequence, state.LastAcceptedSequence),
@@ -275,7 +283,7 @@ public sealed class SecureSessionManager : IDisposable
         }
         catch (Exception ex) when (ex is CryptographicException or DecoderFallbackException)
         {
-            var locked = RecordFailure(state, now);
+            var locked = RecordFailure(deviceId, state, now);
             return new SessionProcessResult(
                 Accepted: false,
                 SecurityAlert: Strings.BadCiphertext(ShortDeviceId(deviceId)),
@@ -284,26 +292,43 @@ public sealed class SecureSessionManager : IDisposable
     }
     private SessionProcessResult HandleUnknownMessage(string deviceId, DeviceState state, MessageType messageType, DateTimeOffset now)
     {
-        var locked = RecordFailure(state, now);
+        var locked = RecordFailure(deviceId, state, now);
         return new SessionProcessResult(
             Accepted: false,
             SecurityAlert: Strings.UnknownMessage((byte)messageType, ShortDeviceId(deviceId)),
             IsLockedOut: locked);
     }
-    private static bool RecordFailure(DeviceState state, DateTimeOffset now)
+    private bool RecordFailure(string deviceId, DeviceState state, DateTimeOffset now)
     {
-        if (now - state.FirstFailureUtc > FailureWindow)
+        if (!lockoutTable.TryGetValue(deviceId, out var entry))
         {
-            state.FailedAttempts = 0;
-            state.FirstFailureUtc = now;
+            PruneLockoutTable(now);
+            if (lockoutTable.Count >= MaxLockoutEntries)
+            {
+                var oldest = lockoutTable
+                    .OrderBy(pair => pair.Value.LockedUntilUtc <= now ? 0 : 1)
+                    .ThenBy(pair => pair.Value.LastTouchedUtc)
+                    .First();
+                lockoutTable.Remove(oldest.Key);
+            }
+            entry = new RateLimitState();
+            lockoutTable[deviceId] = entry;
         }
-        if (state.FailedAttempts == 0) state.FirstFailureUtc = now;
-        state.FailedAttempts++;
-        if (state.FailedAttempts >= MaxFailedAttemptsBeforeLockout)
+        entry.LastTouchedUtc = now;
+        if (now - entry.FirstFailureUtc > FailureWindow)
         {
-            state.LockedUntilUtc = now + LockoutDuration;
-            state.FailedAttempts = 0;
+            entry.FailedAttempts = 0;
+            entry.FirstFailureUtc = now;
+        }
+        if (entry.FailedAttempts == 0) entry.FirstFailureUtc = now;
+        entry.FailedAttempts++;
+        if (entry.FailedAttempts >= MaxFailedAttemptsBeforeLockout)
+        {
+            entry.LockedUntilUtc = now + LockoutDuration;
+            entry.FailedAttempts = 0;
             state.ResetSession();
+            // Free the active session slot so spoofed attackers cannot exhaust capacity via lockouts.
+            devices.Remove(deviceId);
             return true;
         }
         return false;
@@ -313,8 +338,13 @@ public sealed class SecureSessionManager : IDisposable
         var toRemove = new List<string>();
         foreach (var kv in devices)
         {
-            bool noRecentFailures = kv.Value.FailedAttempts == 0 || now - kv.Value.FirstFailureUtc > FailureWindow;
-            if (kv.Value.LockedUntilUtc <= now && noRecentFailures && now - kv.Value.LastTouchedUtc > SessionIdleTimeout)
+            bool expired = kv.Value.Phase switch
+            {
+                HandshakePhase.Authenticated => now - kv.Value.LastActivityUtc > SessionIdleTimeout,
+                HandshakePhase.AwaitingClientFinish => now - kv.Value.LastActivityUtc > HandshakeTimeout,
+                _ => now - kv.Value.LastTouchedUtc > SessionIdleTimeout
+            };
+            if (expired)
             {
                 toRemove.Add(kv.Key);
             }
@@ -323,6 +353,23 @@ public sealed class SecureSessionManager : IDisposable
         {
             devices[key].ResetSession();
             devices.Remove(key);
+        }
+        PruneLockoutTable(now);
+    }
+    private void PruneLockoutTable(DateTimeOffset now)
+    {
+        var toRemove = new List<string>();
+        foreach (var kv in lockoutTable)
+        {
+            bool noRecentFailures = kv.Value.FailedAttempts == 0 || now - kv.Value.FirstFailureUtc > FailureWindow;
+            if (kv.Value.LockedUntilUtc <= now && noRecentFailures)
+            {
+                toRemove.Add(kv.Key);
+            }
+        }
+        foreach (var key in toRemove)
+        {
+            lockoutTable.Remove(key);
         }
     }
     public byte[]? BuildAuthenticatedClipAck(string deviceId, ulong sequence, byte status)
@@ -350,6 +397,7 @@ public sealed class SecureSessionManager : IDisposable
         lock (syncRoot)
         {
             DisconnectAllDevices();
+            lockoutTable.Clear();
             CryptographicOperations.ZeroMemory(psk);
             psk = Array.Empty<byte>();
         }

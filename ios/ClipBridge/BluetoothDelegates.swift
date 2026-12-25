@@ -39,6 +39,7 @@ extension ClipBridgeViewModel: CBCentralManagerDelegate {
         Task { @MainActor in
             guard connectingPeripheralID == peripheral.identifier, let profile = bleProfile else { return }
             connectingPeripheralID = nil
+            isAutoReconnectingCachedPeripheral = false
             scanTimeoutTask?.cancel()
             connectedPeripheral = peripheral
             connectedDeviceID = peripheral.identifier
@@ -53,10 +54,16 @@ extension ClipBridgeViewModel: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
             guard connectingPeripheralID == peripheral.identifier || connectedPeripheral?.identifier == peripheral.identifier else { return }
+            let shouldFallback = isAutoReconnectingCachedPeripheral
+            isAutoReconnectingCachedPeripheral = false
             connectedPeripheral = nil
             connectingPeripheralID = nil
             connectedDeviceID = nil
             resetSessionCrypto()
+            if shouldFallback {
+                scan(autoReconnect: false)
+                return
+            }
             securityState = .disconnected
             status = AppStrings.t("Connection failed.", "连接失败。")
             detail = error?.localizedDescription ?? AppStrings.t("Check that Bluetooth is on and the computer is advertising.", "请确认蓝牙已开启且电脑正在广播。")
@@ -67,6 +74,7 @@ extension ClipBridgeViewModel: CBCentralManagerDelegate {
         Task { @MainActor in
             guard connectedPeripheral?.identifier == peripheral.identifier || connectingPeripheralID == peripheral.identifier else { return }
             connectingPeripheralID = nil
+            isAutoReconnectingCachedPeripheral = false
             let wasBlocked: Bool
             if case .securityBlocked = securityState { wasBlocked = true } else { wasBlocked = false }
 

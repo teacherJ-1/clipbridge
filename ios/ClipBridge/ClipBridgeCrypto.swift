@@ -162,6 +162,11 @@ enum ClipBridgeCrypto {
         var ikm = Data()
         ikm.append(sharedSecret)
         ikm.append(psk)
+        defer {
+            if !ikm.isEmpty {
+                ikm.resetBytes(in: ikm.startIndex..<ikm.endIndex)
+            }
+        }
 
         var salt = Data()
         salt.append(clientNonce)

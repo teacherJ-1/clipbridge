@@ -19,6 +19,8 @@ Windows 首次启动通过 CSPRNG 生成 16 字节（128-bit）随机预共享�
   - `NotifyCharacteristicUUID`：`info = "cb2-ble-notify-uuid"`，长度 16 字节（属性：`Notify`）
   - `KeyFingerprint`：`info = "cb2-key-fingerprint"`，长度 4 字节，格式化为 `K-XXXX-XXXX`
 
+> **隐私权衡说明（静态派生 ServiceUUID）**：按 PSK 离线派生随机形态的 `ServiceUUID` 可防止附近扫描器直接识别「这是一台运行 ClipBridge 的设备」，也支持手机在不暴露广播明文的前提下按 UUID 过滤发现。但在同一次配对周期内该 UUID 保持静态——若 Windows 长时间持续广播，近距离被动观察者仍可将其与同一台设备关联。建议在公共场所开启**隐身按需模式（Stealth Mode）**（空闲 60 秒自动停播），或在必要时通过**重置密钥（Rotate Key）**更换全新的 PSK 与 UUID。
+
 ---
 
 ## 2. 动态 MTU 分片帧格式（`ChunkCodec`）
@@ -33,7 +35,7 @@ Windows 首次启动通过 CSPRNG 生成 16 字节（128-bit）随机预共享�
 ```
 
 - 帧头固定 6 字节（Little-Endian），每片负载长度 `clamp(maxChunkBytes - 6, 14, 506)`。
-- 重组超时：20 秒；最大消息长度：`64 KiB + 64 B`；最大分片数：`5000`。
+- 重组滑动空闲超时：20 秒（每收到合法分片刷新）；最大消息长度：`64 KiB + 64 B`；最大分片数：`5000`。
 
 ---
 
@@ -57,10 +59,11 @@ Windows 首次启动通过 CSPRNG 生成 16 字节（128-bit）随机预共享�
 4. **ClientFinish (`0x03`, 33 字节)**：手机 → 电脑
    - `clientTag = HMAC-SHA256(clientAuthKey, transcript || serverTag)`（32 字节）
    - `0x03 | clientTag(32B)`
-5. **SessionReady (`0x04`, 34 bytes)** Windows → phone
+5. **SessionReady (`0x04`, 34 字节)**：电脑 → 手机
    - `header(2B) = 0x04 | status(0x00=OK)`
    - `mac(32B) = HMAC-SHA256(serverToClientKey, header)`
-   - `frame = header | mac`. Clients compare the MAC in constant time and disconnect on failure.
+   - `frame = header | mac`。客户端以恒定时间校验 MAC，失败时立即断开并重置会话。
+
 ---
 
 ## 4. 加密剪贴板传输与防重放
@@ -70,10 +73,10 @@ Windows 首次启动通过 CSPRNG 生成 16 字节（128-bit）随机预共享�
   - `nonce(12B) = 0x00000000 | sequence(u64LE)`
   - `frame = aad(10B) || AES-256-GCM-Ciphertext || Tag(16B)`
   - 服务端强制要求 `sequence > lastAcceptedSequence`（初始为 0，单调严格递增），拦截任何历史重放。
-- **ClipAck (`0x11`, 42 bytes)** Windows → phone
+- **ClipAck (`0x11`, 42 字节)**：电脑 → 手机
   - `header(10B) = 0x11 | sequence(u64LE) | status(0x00=written, 0x01=busy)`
   - `mac(32B) = HMAC-SHA256(serverToClientKey, header)`
-  - `frame = header | mac`. Clients compare the MAC in constant time, reject forged acknowledgements, and disconnect on failure.
+  - `frame = header | mac`。客户端以恒定时间校验 MAC 并核对 `sequence` 与当前待确认序号一致，任何伪造或错序立即断开并重置会话。
 
 ---
 
@@ -87,7 +90,8 @@ Windows 首次启动通过 CSPRNG 生成 16 字节（128-bit）随机预共享�
 - `NotifyUUID`：`2d492a76-7cec-4e64-a573-aa86b69ac938`
 - `KeyFingerprint`：`K-F762-E2F1`
 - 固定输入 `shared = [0xAA]*32`，`cNonce = [0x11]*16`，`sNonce = [0x22]*16`，`cPub = 0x04 || [0x33]*64`，`sPub = 0x04 || [0x44]*64`：
-  - `clientToServerKey`：`4556DA6A27EB3E85C44D3DFBE413D1CD4B15CCE3AE44637BC40FB34D22EB7BA3`
+  - `clientToServerKey`（`cb2-c2s-aes256`）：`4556DA6A27EB3E85C44D3DFBE413D1CD4B15CCE3AE44637BC40FB34D22EB7BA3`
+  - `serverToClientKey`（`cb2-s2c-aes256`）：`4B4CD729CE2AFAFD7C5963F0EFB53DDBADC13D9CD4D68E665A70557C0B2937E9`
   - `serverTag`：`3340ECA86E0B86A4DCDC7872A8EAC26E09BCE15A147D0D409EE7E357D8171841`
   - `clientTag`：`1E6E9A721A331EA38C7C1BDA3857DACFA95B231DA9A12ABDF1245422739B4DE2`
   - `SessionReady`（status = 0）：`040010DA0ADFBD19C1518B2D6B86CD8DA39A1367931624812E516EDC7DB1C0C8A3A6`

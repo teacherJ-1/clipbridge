@@ -217,7 +217,8 @@ public sealed partial class SecurityProtocolTests
     public void QrCodeGenerator_GeneratesValidVersion3MatrixForPairingUri()
     {
         var psk = ClipBridgeCrypto.GeneratePsk();
-        var uri = ClipBridgeCrypto.FormatPairingUri(psk); // 30 ASCII bytes -> Version 3 (29x29)
+        var uri = ClipBridgeCrypto.FormatPairingUri(psk); // 37 ASCII bytes ("cb2://pair/" + 26 Base32 chars) -> Version 3 (29x29)
+        Assert.AreEqual(37, uri.Length);
         var matrix = QrCodeGenerator.Encode(uri);
 
         Assert.AreEqual(29, matrix.GetLength(0));
@@ -330,8 +331,9 @@ public sealed partial class SecurityProtocolTests
         Assert.AreEqual("040010DA0ADFBD19C1518B2D6B86CD8DA39A1367931624812E516EDC7DB1C0C8A3A6", Convert.ToHexString(ready));
         Assert.IsTrue(ClipBridgeCrypto.VerifySessionReady(keys.ServerToClientKey, ready, out var readyStatus));
         Assert.AreEqual((byte)0, readyStatus);
-        ready[2] ^= 1;
-        Assert.IsFalse(ClipBridgeCrypto.VerifySessionReady(keys.ServerToClientKey, ready, out _));
+        ready[1] = 0x7F;
+        Assert.IsFalse(ClipBridgeCrypto.VerifySessionReady(keys.ServerToClientKey, ready, out var forgedStatus));
+        Assert.AreEqual((byte)0, forgedStatus);
         var ack = ClipBridgeCrypto.BuildClipAck(keys.ServerToClientKey, 7, 1);
         Assert.AreEqual(42, ack.Length);
         Assert.AreEqual("1107000000000000000103F90BAA8D08CFEC6CFAFF5DB1841A9D44617F41CB6FD788B7DF3CFA79C0C42E", Convert.ToHexString(ack));

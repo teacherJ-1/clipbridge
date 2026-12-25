@@ -5,7 +5,7 @@ namespace ClipBridge.UI;
 
 /// <summary>
 /// Zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M, Versions 1-4).
-/// Sufficient for up to 62 UTF-8 bytes (ClipBridge pairing URI is 30 bytes -> Version 3, 29x29).
+/// Sufficient for up to 62 UTF-8 bytes (ClipBridge pairing URI is 37 bytes -> Version 3, 29x29).
 /// </summary>
 public static class QrCodeGenerator
 {

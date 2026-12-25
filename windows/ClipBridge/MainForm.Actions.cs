@@ -171,13 +171,15 @@ internal sealed partial class MainForm : Form
         {
             try
             {
-                bool written = TryWriteClipboard(text);
+                bool written = TryWriteClipboard(text, excludeFromHistory: settings.MaskClipboardPreview, out _);
                 int byteCount = Encoding.UTF8.GetByteCount(text);
                 if (written)
                 {
                     if (stealthTimer.Enabled)
                     {
-                        stealthRemainingSeconds = Math.Min(stealthRemainingSeconds, 20);
+                        int window = Math.Clamp(settings.StealthWindowSeconds, 15, 600);
+                        stealthRemainingSeconds = Math.Max(stealthRemainingSeconds, window);
+                        UpdateStealthStatusText();
                     }
 
                     var preview = settings.MaskClipboardPreview
@@ -213,15 +215,44 @@ internal sealed partial class MainForm : Form
         return await tcs.Task.ConfigureAwait(false);
     }
 
-    private static bool TryWriteClipboard(string text)
+    private void CopyPairingCodeToClipboard()
+    {
+        if (TryWriteClipboard(ClipBridgeCrypto.FormatPairingCode(psk), excludeFromHistory: true, out uint seq))
+        {
+            copiedCodeClipboardSequence = seq;
+            clipboardClearTimer.Stop();
+            clipboardClearTimer.Start();
+            AppendLog(Strings.LogCopiedCode);
+        }
+        else
+        {
+            AppendLog(Strings.LogClipBusy);
+        }
+    }
+
+    private void OnClipboardClearTimerTick(object? sender, EventArgs e)
+    {
+        clipboardClearTimer.Stop();
+        if (copiedCodeClipboardSequence is uint seq)
+        {
+            copiedCodeClipboardSequence = null;
+            ClipboardHelper.TryClearIfUnchanged(IsHandleCreated ? Handle : IntPtr.Zero, seq);
+        }
+    }
+
+    private bool TryWriteClipboard(string text, bool excludeFromHistory, out uint sequenceNumber)
     {
         try
         {
-            Clipboard.SetDataObject(text, copy: true, retryTimes: 8, retryDelay: 25);
-            return true;
+            return ClipboardHelper.TrySetText(
+                IsHandleCreated ? Handle : IntPtr.Zero,
+                text,
+                excludeFromHistory,
+                out sequenceNumber);
         }
         catch
         {
+            sequenceNumber = 0;
             return false;
         }
     }

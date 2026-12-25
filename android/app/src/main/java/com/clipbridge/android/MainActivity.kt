@@ -129,12 +129,53 @@ class MainActivity : AppCompatActivity(), ClipBridgeBleListener {
         val fp = bleClient.currentFingerprint
         binding.tvFingerprint.text = if (fp != null) tr("Key: $fp", "指纹：$fp") else tr("Unpaired", "未配对")
 
-        if (currentState is ConnectionState.Unpaired) {
-            binding.tvStatusTitle.text = tr("Not Paired Yet", "尚未配对电脑")
-            binding.tvStatusDetail.text = tr(
-                "Scan the QR code on Windows ClipBridge to complete offline pairing.",
-                "请先扫描 Windows 端二维码完成一次离线配对。"
-            )
+        when (val state = currentState) {
+            is ConnectionState.Unpaired -> {
+                binding.tvStatusTitle.text = tr("Not Paired Yet", "尚未配对电脑")
+                binding.tvStatusDetail.text = tr(
+                    "Scan the QR code on Windows ClipBridge to complete offline pairing.",
+                    "请先扫描 Windows 端二维码完成一次离线配对。"
+                )
+            }
+            is ConnectionState.Authenticated -> {
+                binding.tvStatusTitle.text = tr("Connected · Encrypted", "已连接 · 加密就绪")
+                binding.tvStatusDetail.text = tr(
+                    "Encrypted BLE channel ready (P-256 + AES-256-GCM).",
+                    "离线蓝牙端到端加密通道已就绪（P-256 + AES-256-GCM）。"
+                )
+            }
+            is ConnectionState.Scanning -> {
+                binding.tvStatusTitle.text = tr("Scanning for paired computers...", "正在扫描已配对电脑...")
+                binding.tvStatusDetail.text = tr(
+                    "Make sure Windows ClipBridge is actively advertising.",
+                    "请确认 Windows 端 ClipBridge 已开启蓝牙接收。"
+                )
+            }
+            is ConnectionState.Connecting -> {
+                binding.tvStatusTitle.text = tr("Connecting...", "正在连接...")
+                binding.tvStatusDetail.text = tr(
+                    "Make sure Windows ClipBridge is actively advertising.",
+                    "请确认 Windows 端 ClipBridge 已开启蓝牙接收。"
+                )
+            }
+            is ConnectionState.Authenticating -> {
+                binding.tvStatusTitle.text = tr("Authenticating...", "正在安全认证...")
+                binding.tvStatusDetail.text = tr(
+                    "Make sure Windows ClipBridge is actively advertising.",
+                    "请确认 Windows 端 ClipBridge 已开启蓝牙接收。"
+                )
+            }
+            is ConnectionState.SecurityBlocked -> {
+                binding.tvStatusTitle.text = tr("Suspicious device blocked", "已拦截可疑设备")
+                binding.tvStatusDetail.text = state.reason
+            }
+            is ConnectionState.Disconnected -> {
+                binding.tvStatusTitle.text = if (fp != null) tr("Paired ($fp)", "已配对（$fp）") else tr("Disconnected", "未连接")
+                binding.tvStatusDetail.text = tr(
+                    "Make sure Windows ClipBridge is actively advertising.",
+                    "请确认 Windows 端 ClipBridge 已开启蓝牙接收。"
+                )
+            }
         }
         renderDevices(lastDevices)
     }
@@ -146,6 +187,7 @@ class MainActivity : AppCompatActivity(), ClipBridgeBleListener {
                 .edit()
                 .putString("lang", lang)
                 .apply()
+            bleClient.setLanguage(isZh)
             applyLanguage()
         }
 
@@ -244,7 +286,7 @@ class MainActivity : AppCompatActivity(), ClipBridgeBleListener {
                 }
             }
             Intent.ACTION_SEND -> {
-                if (intent.type == "text/plain") {
+                if (intent.type?.startsWith("text/plain", ignoreCase = true) == true) {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                     if (!sharedText.isNullOrEmpty()) {
                         binding.etCustomText.setText(sharedText)
@@ -300,6 +342,7 @@ class MainActivity : AppCompatActivity(), ClipBridgeBleListener {
         try {
             val parsedPsk = ClipBridgeCrypto.parsePairingInput(raw)
             pskStore.savePsk(parsedPsk)
+            pskStore.clearLastDevice()
             bleClient.setPsk(parsedPsk, null)
             Toast.makeText(
                 this,
@@ -386,6 +429,9 @@ class MainActivity : AppCompatActivity(), ClipBridgeBleListener {
 
         if (state is ConnectionState.Authenticated) {
             binding.progressSend.visibility = View.GONE
+            bleClient.connectedDeviceAddress?.let { addr ->
+                pskStore.saveLastDevice(addr, state.deviceName)
+            }
         }
     }
 

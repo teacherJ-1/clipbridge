@@ -56,6 +56,13 @@ class PskStore(context: Context) {
             .apply()
     }
 
+    fun clearLastDevice() {
+        prefs.edit()
+            .remove(KEY_LAST_ADDR)
+            .remove(KEY_LAST_NAME)
+            .apply()
+    }
+
     fun getLastDeviceAddress(): String? = prefs.getString(KEY_LAST_ADDR, null)
 
     fun getLastDeviceName(): String? = prefs.getString(KEY_LAST_NAME, null)

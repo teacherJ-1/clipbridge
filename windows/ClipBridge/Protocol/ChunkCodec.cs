@@ -1,5 +1,6 @@
 using ClipBridge.Localization;
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace ClipBridge.Protocol;
 
@@ -114,6 +115,10 @@ public sealed class ChunkReassembler
 
     public void Reset()
     {
+        if (buffer.TryGetBuffer(out var segment) && segment.Count > 0)
+        {
+            CryptographicOperations.ZeroMemory(segment);
+        }
         buffer.SetLength(0);
         currentMessageId = 0;
         expectedChunkIndex = 0;

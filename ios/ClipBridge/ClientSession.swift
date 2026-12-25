@@ -11,9 +11,16 @@ final class ClientSession {
     private var sessionKeys: SessionKeys?
     private var nextSequence: UInt64 = 1
     private(set) var pending: UInt64?
-    private let psk: Data
+    private var psk: Data
 
     init(psk: Data) { self.psk = psk }
+
+    deinit {
+        reset()
+        if !psk.isEmpty {
+            psk.resetBytes(in: psk.startIndex..<psk.endIndex)
+        }
+    }
 
     func start() -> Data {
         reset()
@@ -29,6 +36,9 @@ final class ClientSession {
     private func reset() {
         phase = .idle
         sessionKeys = nil
+        if let range = clientNonce.map({ $0.startIndex..<$0.endIndex }), !range.isEmpty {
+            clientNonce?.resetBytes(in: range)
+        }
         clientNonce = nil
         ephemeralPrivateKey = nil
         nextSequence = 1
@@ -91,7 +101,12 @@ final class ClientSession {
         do {
             let serverPub = try P256.KeyAgreement.PublicKey(x963Representation: serverPubData)
             let sharedSecretObj = try priv.sharedSecretFromKeyAgreement(with: serverPub)
-            let sharedSecret = sharedSecretObj.withUnsafeBytes { Data($0) }
+            var sharedSecret = sharedSecretObj.withUnsafeBytes { Data($0) }
+            defer {
+                if !sharedSecret.isEmpty {
+                    sharedSecret.resetBytes(in: sharedSecret.startIndex..<sharedSecret.endIndex)
+                }
+            }
 
             let transcript = ClipBridgeCrypto.buildHandshakeTranscript(
                 clientNonce: cNonce,
@@ -114,6 +129,9 @@ final class ClientSession {
 
             sessionKeys = derivedKeys
             ephemeralPrivateKey = nil
+            if let range = clientNonce.map({ $0.startIndex..<$0.endIndex }), !range.isEmpty {
+                clientNonce?.resetBytes(in: range)
+            }
             clientNonce = nil
 
             let clientTag = ClipBridgeCrypto.computeClientTag(
